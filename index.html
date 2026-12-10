@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>多格自動循環播放器 (1~30 格) · 預設 2 倍速</title>
+<title>多格自動循環播放器 (1~30 格 · 支援次數輪換交換)</title>
 <style>
 :root{--bg:#f6f6f4;--fg:#1d1d1b;--card:#fff;--line:#d9d9d4;--ac:#d9480f;--sub:#f0f0ec;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161614;--fg:#eeeeea;--card:#222220;--line:#3a3a36;--ac:#ff8a4c;--sub:#2c2c29}}
@@ -45,17 +45,18 @@ small{opacity:.75;display:block;margin-top:6px}
 .cinput{display:flex;gap:4px;width:100%}
 .cinput input[type="text"]{flex:1;min-width:0;padding:4px 8px;border-radius:5px;border:1px solid var(--line);background:var(--card);color:var(--fg);font-size:12px}
 .cinput button,.cinput label{padding:4px 8px;font-size:12px;border-radius:5px;border:1px solid var(--line);background:var(--card);cursor:pointer;white-space:nowrap}
+.highlight-box{background:rgba(217,72,15,.08);padding:4px 8px;border-radius:6px;border:1px solid rgba(217,72,15,.25)}
 </style>
 </head>
 <body>
-<h1>多格自動循環播放器 (1 ~ 30 格) · 預設 2 倍速</h1>
+<h1>多格自動循環播放器 (1 ~ 30 格 · 支援次數輪換交換)</h1>
 
 <div class="panel">
   <div class="row">
     <label><strong>同時播放數量 (1~30)：</strong>
-      <input type="number" id="count" min="1" max="30" value="4" style="width:72px">
+      <input type="number" id="count" min="1" max="30" value="2" style="width:70px">
     </label>
-    <input type="range" id="countRange" min="1" max="30" value="4" style="width:140px">
+    <input type="range" id="countRange" min="1" max="30" value="2" style="width:120px">
     <label>每排欄數：
       <select id="cols">
         <option value="auto" selected>自動排版</option>
@@ -68,15 +69,20 @@ small{opacity:.75;display:block;margin-top:6px}
     </label>
     <label>播放模式：
       <select id="mode">
+        <option value="rotate" selected>錯開起始並輪換（1格播1、2格播2，播滿N次交換/順移）</option>
         <option value="same">全部播同一份清單（同步/相同）</option>
-        <option value="distribute" selected>依序分配清單給各格（不同影片）</option>
+        <option value="distribute">依序固定分配清單給各格（不交換）</option>
         <option value="random">各格隨機抽播清單影片</option>
       </select>
     </label>
   </div>
 
   <div class="row">
+    <label class="highlight-box"><strong>每支播幾次後換下一支：</strong>
+      <input type="number" id="repeatCount" min="1" max="99" value="2" style="width:66px"> 次
+    </label>
     <button class="p" id="go">套用並全部開始播放</button>
+    <button id="swapNow" title="立即讓所有格子往下一支輪換">立即交換/順移</button>
     <button id="allPrev">全部上一支</button>
     <button id="allNext">全部下一支</button>
     <label>全域速度
@@ -95,8 +101,8 @@ small{opacity:.75;display:block;margin-top:6px}
     </label>
   </div>
 
-  <textarea id="list" placeholder="每行貼一個 YouTube 網址（watch?v=、youtu.be、shorts 都可以）。&#10;若選擇「依序分配」，第 1 行會給第 1 格、第 2 行給第 2 格...；你也可以在下方每個播放格單獨輸入網址或選本機檔案！"></textarea>
-  <small>提示：可自由設定 1 到 30 個播放器。無論是全部播同一支、依清單自動分配不同影片，或針對個別格子單獨貼上網址/挑選本機影片皆可，播完皆會自動無限循環。</small>
+  <textarea id="list" placeholder="每行貼一個 YouTube 網址（watch?v=、youtu.be、shorts 都可以）。&#10;範例：開 2 格、貼 2 支影片、設定「每支播 2 次後換下一支」並選「錯開起始並輪換」：&#10;→ 第 1 格會先播影片 1（連播 2 次）後自動換播影片 2；同時第 2 格會先播影片 2（連播 2 次）後自動換播影片 1，無限循環交換！"></textarea>
+  <small>提示：設定「每支播 N 次後換下一支」即可控制每部影片重複幾次才切換；搭配「錯開起始並輪換」模式，第 1 格從第 1 支開始、第 2 格從第 2 支開始……各自播滿設定次數後自動交換成下一支。</small>
 </div>
 
 <div id="grid" class="grid"></div>
@@ -104,7 +110,7 @@ small{opacity:.75;display:block;margin-top:6px}
 <script>
 const $ = id => document.getElementById(id);
 const gridEl = $('grid');
-let slots = []; // 存放 1~30 個播放器實例狀態
+let slots = [];
 let globalLocalFiles = [];
 
 function parseYT(s){
@@ -114,8 +120,8 @@ function parseYT(s){
   return {type:'yt', id:m[1], start:t?+t[1]:0};
 }
 const getRate = () => parseFloat($('rate').value);
+const getRepeatTarget = () => Math.max(1, parseInt($('repeatCount').value, 10) || 1);
 
-// 建立單一播放格 UI 與控制物件
 function createSlot(index){
   const cell = document.createElement('div');
   cell.className = 'cell';
@@ -155,6 +161,7 @@ function createSlot(index){
     urlIn,
     items: [],
     idx: 0,
+    playCount: 1, // 目前這支影片正在播第幾次 (1 ~ repeatTarget)
     timer: null,
     cmd(func, args){
       try{ yt.contentWindow.postMessage(JSON.stringify({event:'command', func, args:args||[]}), '*'); }catch(e){}
@@ -162,14 +169,25 @@ function createSlot(index){
     listen(){
       try{ yt.contentWindow.postMessage(JSON.stringify({event:'listening', id:index+1, channel:'widget'}), '*'); }catch(e){}
     },
-    play(){
+    updateStatus(){
       if(!this.items.length){
         this.statusEl.textContent = '無影片來源';
         return;
       }
       const it = this.items[this.idx];
       const r = getRate();
-      this.statusEl.textContent = `(${this.idx+1}/${this.items.length}) ` + (it.type==='yt' ? 'YT · '+it.id : it.name) + ` · ${r}x`;
+      const target = getRepeatTarget();
+      const name = it.type === 'yt' ? ('YT · ' + it.id) : it.name;
+      this.statusEl.textContent = `[片${this.idx+1}/${this.items.length} · 第${this.playCount}/${target}次] ${name} · ${r}x`;
+    },
+    play(){
+      if(!this.items.length){
+        this.updateStatus();
+        return;
+      }
+      const it = this.items[this.idx];
+      const r = getRate();
+      this.updateStatus();
       if(it.type === 'yt'){
         vid.pause(); vid.style.display = 'none'; yt.style.display = 'block';
         const q = new URLSearchParams({
@@ -189,19 +207,42 @@ function createSlot(index){
         vid.play().catch(()=>{});
       }
     },
+    replayCurrent(){
+      const it = this.items[this.idx];
+      this.updateStatus();
+      if(it.type === 'yt'){
+        this.cmd('seekTo',[it.start||0,true]);
+        this.cmd('playVideo');
+        this.cmd('setPlaybackRate',[getRate()]);
+      } else {
+        vid.currentTime = 0;
+        vid.playbackRate = getRate();
+        vid.play().catch(()=>{});
+      }
+    },
+    // 自然播完一次時的處理：未達指定次數就重播同一支，達標就換下一支
+    onFinishOnce(){
+      if(!this.items.length) return;
+      const target = getRepeatTarget();
+      if(this.playCount < target){
+        this.playCount++;
+        this.replayCurrent();
+      } else {
+        this.playCount = 1;
+        if(this.items.length === 1){
+          this.replayCurrent();
+        } else {
+          this.idx = (this.idx + 1) % this.items.length;
+          this.play();
+        }
+      }
+    },
+    // 手動強制切換上/下一支（重置次數為 1）
     advance(d){
       if(!this.items.length) return;
-      const it = this.items[this.idx];
+      this.playCount = 1;
       if(this.items.length === 1){
-        if(it.type === 'yt'){
-          this.cmd('seekTo',[it.start||0,true]);
-          this.cmd('playVideo');
-          this.cmd('setPlaybackRate',[getRate()]);
-        } else {
-          vid.currentTime = 0;
-          vid.playbackRate = getRate();
-          vid.play().catch(()=>{});
-        }
+        this.replayCurrent();
         return;
       }
       this.idx = (this.idx + d + this.items.length) % this.items.length;
@@ -221,12 +262,11 @@ function createSlot(index){
 
   vid.addEventListener('loadedmetadata', ()=> vid.playbackRate = getRate());
   vid.addEventListener('play', ()=> vid.playbackRate = getRate());
-  vid.addEventListener('ended', ()=> slot.advance(1));
+  vid.addEventListener('ended', ()=> slot.onFinishOnce());
 
   cell.querySelector('.btn-prev').onclick = ()=> slot.advance(-1);
   cell.querySelector('.btn-next').onclick = ()=> slot.advance(1);
 
-  // 單格獨立設定網址
   const applyCustomUrl = ()=>{
     const raw = urlIn.value.trim();
     if(!raw) return;
@@ -234,18 +274,19 @@ function createSlot(index){
     if(parsed.length){
       slot.items = parsed;
       slot.idx = 0;
+      slot.playCount = 1;
       slot.play();
     }
   };
   cell.querySelector('.btn-set').onclick = applyCustomUrl;
   urlIn.addEventListener('keydown', e=>{ if(e.key === 'Enter') applyCustomUrl(); });
 
-  // 單格獨立選本機檔案
   cell.querySelector('.file-in').onchange = e=>{
     const f = [...e.target.files].map(file=>({type:'file', name:file.name, url:URL.createObjectURL(file)}));
     if(f.length){
       slot.items = f;
       slot.idx = 0;
+      slot.playCount = 1;
       slot.play();
     }
   };
@@ -253,7 +294,6 @@ function createSlot(index){
   return slot;
 }
 
-// 統一監聽所有 iframe 的 YouTube postMessage 狀態
 window.addEventListener('message', e=>{
   let d;
   try{ d = typeof e.data === 'string' ? JSON.parse(e.data) : e.data; }catch(x){ return; }
@@ -265,10 +305,9 @@ window.addEventListener('message', e=>{
   if(d.event === 'onStateChange') st = d.info;
   else if(d.event === 'infoDelivery' && d.info && typeof d.info.playerState === 'number') st = d.info.playerState;
   if(st === 1) targetSlot.cmd('setPlaybackRate', [getRate()]);
-  if(st === 0) targetSlot.advance(1);
+  if(st === 0) targetSlot.onFinishOnce();
 });
 
-// 同步數量輸入框與滑桿，並動態增減播放格
 function syncGridCount(newCount){
   let n = parseInt(newCount, 10);
   if(isNaN(n)) n = 1;
@@ -296,7 +335,6 @@ function updateCols(){
   gridEl.className = 'grid' + (val !== 'auto' ? ' ' + val : '');
 }
 
-// 依據模式分配清單並播放
 function buildAndPlayAll(){
   const n = parseInt($('count').value, 10) || 1;
   syncGridCount(n);
@@ -311,16 +349,22 @@ function buildAndPlayAll(){
 
   const mode = $('mode').value;
   slots.forEach((slot, i)=>{
-    // 若該格有單獨輸入自訂網址且全域清單為空，保留自訂內容
     if(!pool.length){
-      if(slot.items.length) slot.play();
+      if(slot.items.length){
+        slot.playCount = 1;
+        slot.play();
+      }
       return;
     }
-    if(mode === 'same'){
+    slot.playCount = 1;
+    if(mode === 'rotate'){
+      // 全部共用完整清單，但第 1 格從 index 0 開始、第 2 格從 index 1 開始...播滿 N 次後自動順移交換
+      slot.items = [...pool];
+      slot.idx = i % pool.length;
+    } else if(mode === 'same'){
       slot.items = [...pool];
       slot.idx = 0;
     } else if(mode === 'distribute'){
-      // 依序輪流分配不同影片給各格，若影片數少於格子數則循環取用
       const assigned = [];
       for(let k = i; k < pool.length; k += slots.length){
         assigned.push(pool[k]);
@@ -340,17 +384,16 @@ $('count').onchange = e => syncGridCount(e.target.value);
 $('countRange').oninput = e => syncGridCount(e.target.value);
 $('cols').onchange = updateCols;
 $('go').onclick = buildAndPlayAll;
+$('swapNow').onclick = ()=> slots.forEach(s => s.advance(1));
 $('allNext').onclick = ()=> slots.forEach(s => s.advance(1));
 $('allPrev').onclick = ()=> slots.forEach(s => s.advance(-1));
+$('repeatCount').onchange = ()=> slots.forEach(s => s.updateStatus());
 $('rate').onchange = ()=>{
   const r = getRate();
   slots.forEach(s=>{
     s.cmd('setPlaybackRate',[r]);
     s.vid.playbackRate = r;
-    if(s.items.length){
-      const it = s.items[s.idx];
-      s.statusEl.textContent = `(${s.idx+1}/${s.items.length}) ` + (it.type==='yt' ? 'YT · '+it.id : it.name) + ` · ${r}x`;
-    }
+    s.updateStatus();
   });
 };
 $('files').onchange = e=>{
@@ -358,9 +401,9 @@ $('files').onchange = e=>{
   buildAndPlayAll();
 };
 
-// 初始化
+// 初始化預設 2 格
 try{ $('list').value = localStorage.getItem('loop-list-multi') || ''; }catch(e){}
-syncGridCount(4);
+syncGridCount(2);
 </script>
 </body>
 </html>
