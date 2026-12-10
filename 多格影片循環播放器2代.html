@@ -117,11 +117,12 @@ small{opacity:.75;display:block;margin-top:6px}
 <div id="grid" class="grid"></div>
 
 <script>
+(function(){
 const $ = id => document.getElementById(id);
 const gridEl = $('grid');
 let slots = [];
 let globalLocalFiles = [];
-let globalCycleCount = 0;
+let lastPosSwap = 0;
 
 function parseYT(s){
   const m = s.match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([\w-]{11})/);
@@ -132,12 +133,10 @@ function parseYT(s){
 const getRate = () => parseFloat($('rate').value);
 const getRepeatTarget = () => Math.max(1, parseInt($('repeatCount').value, 10) || 1);
 
-// 隨機交換各播放格在畫面上的實體 DOM 位置（不中斷影片播放）
 function shuffleGridPositions(){
   if(slots.length < 2) return;
   const currentOrder = [...gridEl.children];
   const shuffled = [...currentOrder];
-  // Fisher-Yates 洗牌，確保只要格數 >= 2 就盡量產生不同排列
   for(let i = shuffled.length - 1; i > 0; i--){
     const j = Math.floor(Math.random() * (i + 1));
     [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
@@ -151,7 +150,6 @@ function shuffleGridPositions(){
     void el.offsetWidth;
     el.classList.add('swapped');
     setTimeout(() => el.classList.remove('swapped'), 600);
-    // 更新位置標示
     const slotObj = slots.find(s => s.el === el);
     if(slotObj){
       slotObj.posIndex = posIdx;
@@ -163,27 +161,26 @@ function shuffleGridPositions(){
 function createSlot(index){
   const cell = document.createElement('div');
   cell.className = 'cell';
-  cell.innerHTML = `
-    <div class="stage">
-      <iframe allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>
-      <video playsinline controls></video>
-    </div>
-    <div class="cbar">
-      <div class="ctop">
-        <span class="badge">#${index + 1}</span>
-        <span class="status">尚未開始</span>
-        <div class="cctrl">
-          <button class="btn-prev" title="上一支">⏮</button>
-          <button class="btn-next" title="下一支">⏭</button>
-        </div>
-      </div>
-      <div class="cinput">
-        <input type="text" class="url-in" placeholder="單獨指定此格網址(可多筆用逗號分隔)">
-        <button class="btn-set">播放</button>
-        <label title="選本機影片">📁<input type="file" class="file-in" accept="video/*" multiple style="display:none"></label>
-      </div>
-    </div>
-  `;
+  cell.innerHTML =
+    '<div class="stage">' +
+      '<iframe allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>' +
+      '<video playsinline controls></video>' +
+    '</div>' +
+    '<div class="cbar">' +
+      '<div class="ctop">' +
+        '<span class="badge">#' + (index + 1) + '</span>' +
+        '<span class="status">尚未開始</span>' +
+        '<div class="cctrl">' +
+          '<button class="btn-prev" title="上一支">⏮</button>' +
+          '<button class="btn-next" title="下一支">⏭</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="cinput">' +
+        '<input type="text" class="url-in" placeholder="單獨指定此格網址(可多筆用逗號分隔)">' +
+        '<button class="btn-set">播放</button>' +
+        '<label title="選本機影片">📁<input type="file" class="file-in" accept="video/*" multiple style="display:none"></label>' +
+      '</div>' +
+    '</div>';
 
   const yt = cell.querySelector('iframe');
   const vid = cell.querySelector('video');
@@ -206,16 +203,24 @@ function createSlot(index){
     timer: null,
     updateBadge(){
       if(this.posIndex !== this.id - 1){
-        this.badgeEl.textContent = `位${this.posIndex + 1} (格#${this.id})`;
+        this.badgeEl.textContent = '位' + (this.posIndex + 1) + ' (格#' + this.id + ')';
       } else {
-        this.badgeEl.textContent = `#${this.id}`;
+        this.badgeEl.textContent = '#' + this.id;
       }
     },
     cmd(func, args){
-      try{ yt.contentWindow.postMessage(JSON.stringify({event:'command', func, args:args||[]}), '*'); }catch(e){}
+      try{
+        if(yt && yt.contentWindow){
+          yt.contentWindow.postMessage(JSON.stringify({event:'command', func, args:args||[]}), '*');
+        }
+      }catch(e){}
     },
     listen(){
-      try{ yt.contentWindow.postMessage(JSON.stringify({event:'listening', id:this.id, channel:'widget'}), '*'); }catch(e){}
+      try{
+        if(yt && yt.contentWindow){
+          yt.contentWindow.postMessage(JSON.stringify({event:'listening', id:this.id, channel:'widget'}), '*');
+        }
+      }catch(e){}
     },
     updateStatus(){
       if(!this.items.length){
@@ -226,7 +231,7 @@ function createSlot(index){
       const r = getRate();
       const target = getRepeatTarget();
       const name = it.type === 'yt' ? ('YT · ' + it.id) : it.name;
-      this.statusEl.textContent = `[片${this.idx+1}/${this.items.length} · 第${this.playCount}/${target}次] ${name} · ${r}x`;
+      this.statusEl.textContent = '[片' + (this.idx+1) + '/' + this.items.length + ' · 第' + this.playCount + '/' + target + '次] ' + name + ' · ' + r + 'x';
     },
     play(){
       if(!this.items.length){
@@ -237,7 +242,9 @@ function createSlot(index){
       const r = getRate();
       this.updateStatus();
       if(it.type === 'yt'){
-        vid.pause(); vid.style.display = 'none'; yt.style.display = 'block';
+        vid.pause();
+        vid.style.display = 'none';
+        yt.style.display = 'block';
         const q = new URLSearchParams({
           enablejsapi:1,
           autoplay:1,
@@ -246,9 +253,11 @@ function createSlot(index){
           rel:0,
           start:it.start||0
         });
-        yt.src = 'https://www.youtube.com/embed/' + it.id + '?' + q;
+        yt.src = 'https://www.youtube.com/embed/' + it.id + '?' + q.toString();
       } else {
-        yt.src = 'about:blank'; yt.style.display = 'none'; vid.style.display = 'block';
+        yt.src = 'about:blank';
+        yt.style.display = 'none';
+        vid.style.display = 'block';
         vid.muted = $('mute').checked;
         vid.src = it.url;
         vid.playbackRate = r;
@@ -268,16 +277,16 @@ function createSlot(index){
         vid.play().catch(()=>{});
       }
     },
-    pickNextIndex(direction = 1){
+    pickNextIndex(direction){
+      const dir = direction || 1;
       if(this.items.length <= 1) return 0;
       const mode = $('mode').value;
       if(mode === 'randomSwap'){
-        // 隨機抽另一支（避開剛播完的同一支）
         let nextIdx = Math.floor(Math.random() * (this.items.length - 1));
         if(nextIdx >= this.idx) nextIdx++;
         return nextIdx;
       }
-      return (this.idx + direction + this.items.length) % this.items.length;
+      return (this.idx + dir + this.items.length) % this.items.length;
     },
     onFinishOnce(){
       if(!this.items.length) return;
@@ -287,13 +296,10 @@ function createSlot(index){
         this.replayCurrent();
       } else {
         this.playCount = 1;
-        // 檢查是否需要「播滿 N 次隨機交換位置」
         if($('shufflePositions').checked && slots.length > 1){
-          globalCycleCount++;
-          // 當累計有格子達標時觸發位置交換（若多格同時播完，每滿 slots.length 次或單格獨立觸發皆可，這裡以「每當有格子完成 N 次且距離上次換位已過 1.5 秒」防抖觸發，避免多格同時結束瞬間連洗好幾次）
           const now = Date.now();
-          if(!window._lastPosSwap || now - window._lastPosSwap > 1500){
-            window._lastPosSwap = now;
+          if(now - lastPosSwap > 1500){
+            lastPosSwap = now;
             shuffleGridPositions();
           }
         }
@@ -394,7 +400,6 @@ function syncGridCount(newCount){
     removed.yt.src = 'about:blank';
     removed.el.remove();
   }
-  // 重新整理位置編號
   [...gridEl.children].forEach((el, posIdx) => {
     const s = slots.find(item => item.el === el);
     if(s){ s.posIndex = posIdx; s.updateBadge(); }
@@ -411,8 +416,7 @@ function buildAndPlayAll(){
   const n = parseInt($('count').value, 10) || 1;
   syncGridCount(n);
 
-  const urls = $('list').value.split('
-').map(x=>x.trim()).filter(Boolean).map(parseYT).filter(Boolean);
+  const urls = $('list').value.split('\n').map(x=>x.trim()).filter(Boolean).map(parseYT).filter(Boolean);
   let pool = [...urls, ...globalLocalFiles];
   try{ localStorage.setItem('loop-list-multi', $('list').value); }catch(e){}
 
@@ -477,9 +481,9 @@ $('files').onchange = e=>{
   buildAndPlayAll();
 };
 
-// 初始化預設 2 格
 try{ $('list').value = localStorage.getItem('loop-list-multi') || ''; }catch(e){}
 syncGridCount(2);
+})();
 </script>
 </body>
 </html>
