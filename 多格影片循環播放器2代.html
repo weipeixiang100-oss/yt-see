@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>多格自動循環播放器 (1~30 格 · 支援次數輪換交換)</title>
+<title>多格自動循環播放器 (1~30 格 · 支援次數輪換與隨機換位)</title>
 <style>
 :root{--bg:#f6f6f4;--fg:#1d1d1b;--card:#fff;--line:#d9d9d4;--ac:#d9480f;--sub:#f0f0ec;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161614;--fg:#eeeeea;--card:#222220;--line:#3a3a36;--ac:#ff8a4c;--sub:#2c2c29}}
@@ -32,7 +32,8 @@ small{opacity:.75;display:block;margin-top:6px}
 @media (max-width:560px){.grid.c2,.grid.c3,.grid.c4,.grid.c5{grid-template-columns:1fr}}
 
 /* 單一播放器卡片 */
-.cell{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column}
+.cell{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column;transition:transform .25s ease, box-shadow .25s ease}
+.cell.swapped{box-shadow:0 0 0 2px var(--ac)}
 .stage{aspect-ratio:16/9;background:#000;position:relative;width:100%}
 .stage>*{position:absolute;inset:0;width:100%;height:100%;border:0}
 .stage video{display:none}
@@ -49,7 +50,7 @@ small{opacity:.75;display:block;margin-top:6px}
 </style>
 </head>
 <body>
-<h1>多格自動循環播放器 (1 ~ 30 格 · 支援次數輪換交換)</h1>
+<h1>多格自動循環播放器 (1 ~ 30 格 · 支援次數輪換與隨機換位)</h1>
 
 <div class="panel">
   <div class="row">
@@ -69,7 +70,8 @@ small{opacity:.75;display:block;margin-top:6px}
     </label>
     <label>播放模式：
       <select id="mode">
-        <option value="rotate" selected>錯開起始並輪換（1格播1、2格播2，播滿N次交換/順移）</option>
+        <option value="rotate" selected>錯開起始並順移輪換（1格播1、2格播2，播滿N次順移）</option>
+        <option value="randomSwap">隨機播 N 次交換（播滿 N 次隨機抽換另一支）</option>
         <option value="same">全部播同一份清單（同步/相同）</option>
         <option value="distribute">依序固定分配清單給各格（不交換）</option>
         <option value="random">各格隨機抽播清單影片</option>
@@ -78,13 +80,20 @@ small{opacity:.75;display:block;margin-top:6px}
   </div>
 
   <div class="row">
-    <label class="highlight-box"><strong>每支播幾次後換下一支：</strong>
+    <label class="highlight-box"><strong>每支播幾次後切換：</strong>
       <input type="number" id="repeatCount" min="1" max="99" value="2" style="width:66px"> 次
     </label>
+    <label class="highlight-box" title="勾選後，每當格子播滿 N 次，所有播放格在畫面上的位置也會隨機打亂交換">
+      <input type="checkbox" id="shufflePositions"> <strong>播滿 N 次隨機交換位置</strong>
+    </label>
     <button class="p" id="go">套用並全部開始播放</button>
-    <button id="swapNow" title="立即讓所有格子往下一支輪換">立即交換/順移</button>
+    <button id="swapContentNow" title="立即讓所有格子切換下一支影片">立即換片</button>
+    <button id="swapPosNow" title="立即將目前所有播放格在畫面上的位置隨機重排">立即隨機換位</button>
     <button id="allPrev">全部上一支</button>
     <button id="allNext">全部下一支</button>
+  </div>
+
+  <div class="row">
     <label>全域速度
       <select id="rate">
         <option>0.5</option>
@@ -95,14 +104,14 @@ small{opacity:.75;display:block;margin-top:6px}
       </select>
     </label>
     <label><input type="checkbox" id="mute" checked> 靜音開始</label>
-    <label><input type="checkbox" id="shuffle"> 清單隨機洗牌</label>
+    <label><input type="checkbox" id="shuffle"> 初始清單隨機洗牌</label>
     <label style="border:1px solid var(--line);padding:5px 10px;border-radius:6px;cursor:pointer">
       批次選本機影片 <input type="file" id="files" accept="video/*" multiple style="display:none">
     </label>
   </div>
 
-  <textarea id="list" placeholder="每行貼一個 YouTube 網址（watch?v=、youtu.be、shorts 都可以）。&#10;範例：開 2 格、貼 2 支影片、設定「每支播 2 次後換下一支」並選「錯開起始並輪換」：&#10;→ 第 1 格會先播影片 1（連播 2 次）後自動換播影片 2；同時第 2 格會先播影片 2（連播 2 次）後自動換播影片 1，無限循環交換！"></textarea>
-  <small>提示：設定「每支播 N 次後換下一支」即可控制每部影片重複幾次才切換；搭配「錯開起始並輪換」模式，第 1 格從第 1 支開始、第 2 格從第 2 支開始……各自播滿設定次數後自動交換成下一支。</small>
+  <textarea id="list" placeholder="每行貼一個 YouTube 網址（watch?v=、youtu.be、shorts 都可以）。&#10;• 「隨機播 N 次交換」：每格播滿 N 次後，從清單隨機抽一支（不重複同一支）交換播放。&#10;• 勾選「播滿 N 次隨機交換位置」：當任一格播滿 N 次完成一輪時，所有播放格在畫面上的實體位置（#1、#2…的位置）會隨機洗牌互換！"></textarea>
+  <small>提示：「隨機播 N 次交換」是隨機抽換影片內容；勾選「播滿 N 次隨機交換位置」則是直接把各個播放器格子在畫面上的排列位置隨機交換（可單獨使用，也可兩者同時開啟）。</small>
 </div>
 
 <div id="grid" class="grid"></div>
@@ -112,6 +121,7 @@ const $ = id => document.getElementById(id);
 const gridEl = $('grid');
 let slots = [];
 let globalLocalFiles = [];
+let globalCycleCount = 0;
 
 function parseYT(s){
   const m = s.match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([\w-]{11})/);
@@ -121,6 +131,34 @@ function parseYT(s){
 }
 const getRate = () => parseFloat($('rate').value);
 const getRepeatTarget = () => Math.max(1, parseInt($('repeatCount').value, 10) || 1);
+
+// 隨機交換各播放格在畫面上的實體 DOM 位置（不中斷影片播放）
+function shuffleGridPositions(){
+  if(slots.length < 2) return;
+  const currentOrder = [...gridEl.children];
+  const shuffled = [...currentOrder];
+  // Fisher-Yates 洗牌，確保只要格數 >= 2 就盡量產生不同排列
+  for(let i = shuffled.length - 1; i > 0; i--){
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  if(shuffled.every((el, idx) => el === currentOrder[idx])){
+    shuffled.push(shuffled.shift());
+  }
+  shuffled.forEach((el, posIdx) => {
+    gridEl.appendChild(el);
+    el.classList.remove('swapped');
+    void el.offsetWidth;
+    el.classList.add('swapped');
+    setTimeout(() => el.classList.remove('swapped'), 600);
+    // 更新位置標示
+    const slotObj = slots.find(s => s.el === el);
+    if(slotObj){
+      slotObj.posIndex = posIdx;
+      slotObj.updateBadge();
+    }
+  });
+}
 
 function createSlot(index){
   const cell = document.createElement('div');
@@ -149,25 +187,35 @@ function createSlot(index){
 
   const yt = cell.querySelector('iframe');
   const vid = cell.querySelector('video');
+  const badgeEl = cell.querySelector('.badge');
   const statusEl = cell.querySelector('.status');
   const urlIn = cell.querySelector('.url-in');
 
   const slot = {
-    index,
+    id: index + 1,
+    posIndex: index,
     el: cell,
     yt,
     vid,
+    badgeEl,
     statusEl,
     urlIn,
     items: [],
     idx: 0,
-    playCount: 1, // 目前這支影片正在播第幾次 (1 ~ repeatTarget)
+    playCount: 1,
     timer: null,
+    updateBadge(){
+      if(this.posIndex !== this.id - 1){
+        this.badgeEl.textContent = `位${this.posIndex + 1} (格#${this.id})`;
+      } else {
+        this.badgeEl.textContent = `#${this.id}`;
+      }
+    },
     cmd(func, args){
       try{ yt.contentWindow.postMessage(JSON.stringify({event:'command', func, args:args||[]}), '*'); }catch(e){}
     },
     listen(){
-      try{ yt.contentWindow.postMessage(JSON.stringify({event:'listening', id:index+1, channel:'widget'}), '*'); }catch(e){}
+      try{ yt.contentWindow.postMessage(JSON.stringify({event:'listening', id:this.id, channel:'widget'}), '*'); }catch(e){}
     },
     updateStatus(){
       if(!this.items.length){
@@ -220,7 +268,17 @@ function createSlot(index){
         vid.play().catch(()=>{});
       }
     },
-    // 自然播完一次時的處理：未達指定次數就重播同一支，達標就換下一支
+    pickNextIndex(direction = 1){
+      if(this.items.length <= 1) return 0;
+      const mode = $('mode').value;
+      if(mode === 'randomSwap'){
+        // 隨機抽另一支（避開剛播完的同一支）
+        let nextIdx = Math.floor(Math.random() * (this.items.length - 1));
+        if(nextIdx >= this.idx) nextIdx++;
+        return nextIdx;
+      }
+      return (this.idx + direction + this.items.length) % this.items.length;
+    },
     onFinishOnce(){
       if(!this.items.length) return;
       const target = getRepeatTarget();
@@ -229,15 +287,24 @@ function createSlot(index){
         this.replayCurrent();
       } else {
         this.playCount = 1;
+        // 檢查是否需要「播滿 N 次隨機交換位置」
+        if($('shufflePositions').checked && slots.length > 1){
+          globalCycleCount++;
+          // 當累計有格子達標時觸發位置交換（若多格同時播完，每滿 slots.length 次或單格獨立觸發皆可，這裡以「每當有格子完成 N 次且距離上次換位已過 1.5 秒」防抖觸發，避免多格同時結束瞬間連洗好幾次）
+          const now = Date.now();
+          if(!window._lastPosSwap || now - window._lastPosSwap > 1500){
+            window._lastPosSwap = now;
+            shuffleGridPositions();
+          }
+        }
         if(this.items.length === 1){
           this.replayCurrent();
         } else {
-          this.idx = (this.idx + 1) % this.items.length;
+          this.idx = this.pickNextIndex(1);
           this.play();
         }
       }
     },
-    // 手動強制切換上/下一支（重置次數為 1）
     advance(d){
       if(!this.items.length) return;
       this.playCount = 1;
@@ -245,7 +312,7 @@ function createSlot(index){
         this.replayCurrent();
         return;
       }
-      this.idx = (this.idx + d + this.items.length) % this.items.length;
+      this.idx = this.pickNextIndex(d);
       this.play();
     }
   };
@@ -327,6 +394,11 @@ function syncGridCount(newCount){
     removed.yt.src = 'about:blank';
     removed.el.remove();
   }
+  // 重新整理位置編號
+  [...gridEl.children].forEach((el, posIdx) => {
+    const s = slots.find(item => item.el === el);
+    if(s){ s.posIndex = posIdx; s.updateBadge(); }
+  });
   updateCols();
 }
 
@@ -339,7 +411,8 @@ function buildAndPlayAll(){
   const n = parseInt($('count').value, 10) || 1;
   syncGridCount(n);
 
-  const urls = $('list').value.split('\n').map(x=>x.trim()).filter(Boolean).map(parseYT).filter(Boolean);
+  const urls = $('list').value.split('
+').map(x=>x.trim()).filter(Boolean).map(parseYT).filter(Boolean);
   let pool = [...urls, ...globalLocalFiles];
   try{ localStorage.setItem('loop-list-multi', $('list').value); }catch(e){}
 
@@ -358,9 +431,11 @@ function buildAndPlayAll(){
     }
     slot.playCount = 1;
     if(mode === 'rotate'){
-      // 全部共用完整清單，但第 1 格從 index 0 開始、第 2 格從 index 1 開始...播滿 N 次後自動順移交換
       slot.items = [...pool];
       slot.idx = i % pool.length;
+    } else if(mode === 'randomSwap'){
+      slot.items = [...pool];
+      slot.idx = Math.floor(Math.random() * pool.length);
     } else if(mode === 'same'){
       slot.items = [...pool];
       slot.idx = 0;
@@ -384,7 +459,8 @@ $('count').onchange = e => syncGridCount(e.target.value);
 $('countRange').oninput = e => syncGridCount(e.target.value);
 $('cols').onchange = updateCols;
 $('go').onclick = buildAndPlayAll;
-$('swapNow').onclick = ()=> slots.forEach(s => s.advance(1));
+$('swapContentNow').onclick = ()=> slots.forEach(s => s.advance(1));
+$('swapPosNow').onclick = shuffleGridPositions;
 $('allNext').onclick = ()=> slots.forEach(s => s.advance(1));
 $('allPrev').onclick = ()=> slots.forEach(s => s.advance(-1));
 $('repeatCount').onchange = ()=> slots.forEach(s => s.updateStatus());
