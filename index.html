@@ -3,14 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>多格自動循環播放器 (1~30 格 · 支援次數輪換與隨機換位)</title>
+<title>多格自動循環播放器 (1~30 格 · 支援後台掛機播放)</title>
 <style>
-:root{--bg:#f6f6f4;--fg:#1d1d1b;--card:#fff;--line:#d9d9d4;--ac:#d9480f;--sub:#f0f0ec;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161614;--fg:#eeeeea;--card:#222220;--line:#3a3a36;--ac:#ff8a4c;--sub:#2c2c29}}
-:root[data-theme="dark"]{--bg:#161614;--fg:#eeeeea;--card:#222220;--line:#3a3a36;--ac:#ff8a4c;--sub:#2c2c29}
+:root{--bg:#f6f6f4;--fg:#1d1d1b;--card:#fff;--line:#d9d9d4;--ac:#d9480f;--sub:#f0f0ec;--ok:#2b8a3e;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161614;--fg:#eeeeea;--card:#222220;--line:#3a3a36;--ac:#ff8a4c;--sub:#2c2c29;--ok:#51cf66}}
+:root[data-theme="dark"]{--bg:#161614;--fg:#eeeeea;--card:#222220;--line:#3a3a36;--ac:#ff8a4c;--sub:#2c2c29;--ok:#51cf66}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,"Noto Sans TC",sans-serif;padding:16px;max-width:1440px;margin-inline:auto}
-h1{font-size:20px;margin:0 0 12px}
+h1{font-size:20px;margin:0 0 12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.bg-pill{font-size:12px;padding:2px 8px;border-radius:999px;background:rgba(43,138,62,.14);color:var(--ok);border:1px solid rgba(43,138,62,.35);font-weight:600}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:14px}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .row+.row{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)}
@@ -19,7 +20,7 @@ input[type="number"],input[type="text"]{cursor:text}
 button.p{background:var(--ac);border-color:var(--ac);color:#fff;font-weight:600}
 button:hover{opacity:.9}
 textarea{width:100%;min-height:92px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:8px;font:inherit;margin-top:8px}
-small{opacity:.75;display:block;margin-top:6px}
+small{opacity:.78;display:block;margin-top:6px;line-height:1.5}
 
 /* 網格佈局 */
 .grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
@@ -47,10 +48,14 @@ small{opacity:.75;display:block;margin-top:6px}
 .cinput input[type="text"]{flex:1;min-width:0;padding:4px 8px;border-radius:5px;border:1px solid var(--line);background:var(--card);color:var(--fg);font-size:12px}
 .cinput button,.cinput label{padding:4px 8px;font-size:12px;border-radius:5px;border:1px solid var(--line);background:var(--card);cursor:pointer;white-space:nowrap}
 .highlight-box{background:rgba(217,72,15,.08);padding:4px 8px;border-radius:6px;border:1px solid rgba(217,72,15,.25)}
+.bg-box{background:rgba(43,138,62,.1);padding:4px 8px;border-radius:6px;border:1px solid rgba(43,138,62,.3)}
 </style>
 </head>
 <body>
-<h1>多格自動循環播放器 (1 ~ 30 格 · 支援次數輪換與隨機換位)</h1>
+<h1>
+  多格自動循環播放器 (1 ~ 30 格)
+  <span class="bg-pill" id="bgBadge">後台防休眠：待啟動</span>
+</h1>
 
 <div class="panel">
   <div class="row">
@@ -86,14 +91,18 @@ small{opacity:.75;display:block;margin-top:6px}
     <label class="highlight-box" title="勾選後，每當格子播滿 N 次，所有播放格在畫面上的位置也會隨機打亂交換">
       <input type="checkbox" id="shufflePositions"> <strong>播滿 N 次隨機交換位置</strong>
     </label>
+    <label class="bg-box" title="透過無聲保活音訊與防暫停守護，避免切換分頁、最小化或螢幕關閉時被瀏覽器暫停">
+      <input type="checkbox" id="bgKeepAlive" checked> <strong>後台掛機防暫停（切換分頁/鎖屏續播）</strong>
+    </label>
+    <button id="popoutBtn" title="將播放器彈出為獨立小視窗，主視窗怎麼切換都不會被當成背景分頁凍結">彈出獨立小視窗掛機</button>
+  </div>
+
+  <div class="row">
     <button class="p" id="go">套用並全部開始播放</button>
     <button id="swapContentNow" title="立即讓所有格子切換下一支影片">立即換片</button>
     <button id="swapPosNow" title="立即將目前所有播放格在畫面上的位置隨機重排">立即隨機換位</button>
     <button id="allPrev">全部上一支</button>
     <button id="allNext">全部下一支</button>
-  </div>
-
-  <div class="row">
     <label>全域速度
       <select id="rate">
         <option>0.5</option>
@@ -110,8 +119,10 @@ small{opacity:.75;display:block;margin-top:6px}
     </label>
   </div>
 
-  <textarea id="list" placeholder="每行貼一個 YouTube 網址（watch?v=、youtu.be、shorts 都可以）。&#10;• 「隨機播 N 次交換」：每格播滿 N 次後，從清單隨機抽一支（不重複同一支）交換播放。&#10;• 勾選「播滿 N 次隨機交換位置」：當任一格播滿 N 次完成一輪時，所有播放格在畫面上的實體位置（#1、#2…的位置）會隨機洗牌互換！"></textarea>
-  <small>提示：「隨機播 N 次交換」是隨機抽換影片內容；勾選「播滿 N 次隨機交換位置」則是直接把各個播放器格子在畫面上的排列位置隨機交換（可單獨使用，也可兩者同時開啟）。</small>
+  <textarea id="list" placeholder="每行貼一個 YouTube 網址（watch?v=、youtu.be、shorts 都可以）。"></textarea>
+  <small>
+    <strong>後台掛機說明：</strong>已內建「無聲保活音訊（Web Audio / 靜音音軌）+ 螢幕喚醒鎖（Wake Lock）+ 分頁隱藏自動續播守護」，在切換分頁或手機鎖屏時會自動阻止暫停並持續計算 N 次輪換。若電腦版瀏覽器在極端省電模式下仍凍結背景分頁，可按「彈出獨立小視窗掛機」放到角落即可 100% 全速運作。
+  </small>
 </div>
 
 <div id="grid" class="grid"></div>
@@ -124,6 +135,130 @@ let slots = [];
 let globalLocalFiles = [];
 let lastPosSwap = 0;
 
+// ====== 後台防休眠與保活機制 (Background Keep-Alive) ======
+let audioCtx = null;
+let silentAudioEl = null;
+let wakeLockObj = null;
+let bgGuardTimer = null;
+
+// 產生極短無聲 WAV Data URI，讓瀏覽器判定此分頁為「正在播放媒體的活躍分頁」，不被凍結計時器與 iframe
+function getSilentWavUrl(){
+  return 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+}
+
+async function enableBackgroundKeepAlive(){
+  if(!$('bgKeepAlive').checked){
+    disableBackgroundKeepAlive();
+    return;
+  }
+  let activeModes = [];
+
+  // 1. Web Audio API 極低音量無聲振盪器（防止背景 JS 計時器被降頻）
+  try{
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if(AC && !audioCtx){
+      audioCtx = new AC();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      gain.gain.value = 0.00001; // 幾乎為 0 的無聲訊號
+      osc.frequency.value = 1;
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+    }
+    if(audioCtx && audioCtx.state === 'suspended'){
+      await audioCtx.resume();
+    }
+    if(audioCtx && audioCtx.state === 'running') activeModes.push('音訊保活');
+  }catch(e){}
+
+  // 2. 循環播放無聲 HTML5 Audio 並註冊 MediaSession（支援手機鎖屏 / 切換分頁背景播放）
+  try{
+    if(!silentAudioEl){
+      silentAudioEl = document.createElement('audio');
+      silentAudioEl.src = getSilentWavUrl();
+      silentAudioEl.loop = true;
+      silentAudioEl.volume = 0.01;
+      silentAudioEl.setAttribute('playsinline', '');
+    }
+    await silentAudioEl.play();
+    activeModes.push('背景媒體鎖');
+    if('mediaSession' in navigator){
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title: '多格自動循環播放器 (掛機運行中)',
+        artist: '背景持續播放與輪換中'
+      });
+      navigator.mediaSession.playbackState = 'playing';
+      navigator.mediaSession.setActionHandler('play', ()=> slots.forEach(s => s.forceResume()));
+      navigator.mediaSession.setActionHandler('nexttrack', ()=> slots.forEach(s => s.advance(1)));
+      navigator.mediaSession.setActionHandler('previoustrack', ()=> slots.forEach(s => s.advance(-1)));
+    }
+  }catch(e){}
+
+  // 3. Screen Wake Lock（防止螢幕自動休眠鎖定）
+  try{
+    if('wakeLock' in navigator && !wakeLockObj){
+      wakeLockObj = await navigator.wakeLock.request('screen');
+      wakeLockObj.addEventListener('release', ()=>{ wakeLockObj = null; });
+    }
+    if(wakeLockObj) activeModes.push('防休眠鎖');
+  }catch(e){}
+
+  $('bgBadge').textContent = activeModes.length
+    ? ('後台防休眠：已啟動 (' + activeModes.join('+') + ')')
+    : '後台防休眠：點擊播放後啟動';
+}
+
+function disableBackgroundKeepAlive(){
+  if(audioCtx){
+    try{ audioCtx.close(); }catch(e){}
+    audioCtx = null;
+  }
+  if(silentAudioEl){
+    try{ silentAudioEl.pause(); }catch(e){}
+  }
+  if(wakeLockObj){
+    try{ wakeLockObj.release(); }catch(e){}
+    wakeLockObj = null;
+  }
+  $('bgBadge').textContent = '後台防休眠：已關閉';
+}
+
+// 當使用者切換分頁、最小化或回到頁面時，自動守護所有播放格不被瀏覽器暫停
+document.addEventListener('visibilitychange', ()=>{
+  if($('bgKeepAlive').checked){
+    enableBackgroundKeepAlive();
+    setTimeout(()=>{
+      slots.forEach(s => { if(s.isPlaying) s.forceResume(); });
+    }, 250);
+  }
+});
+
+// 定期心跳檢查：若在背景時被瀏覽器強制暫停，自動喚醒繼續播放並維持倍速
+bgGuardTimer = setInterval(()=>{
+  if(!$('bgKeepAlive').checked) return;
+  if(document.hidden){
+    slots.forEach(s => {
+      if(s.isPlaying){
+        if(s.currentType === 'file' && s.vid.paused){
+          s.vid.play().catch(()=>{});
+        } else if(s.currentType === 'yt'){
+          s.cmd('playVideo');
+          s.cmd('setPlaybackRate', [getRate()]);
+        }
+      }
+    });
+  }
+}, 2500);
+
+// 彈出獨立小視窗掛機（獨立視窗在作業系統層級不會被同瀏覽器的其他分頁視為背景凍結）
+$('popoutBtn').onclick = ()=>{
+  const w = Math.min(960, screen.availWidth - 40);
+  const h = Math.min(720, screen.availHeight - 40);
+  window.open(location.href, 'MultiLoopPlayerBgWindow', `width=${w},height=${h},menubar=no,toolbar=no,location=no,status=no`);
+};
+
+// ====== 核心播放器邏輯 ======
 function parseYT(s){
   const m = s.match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([\w-]{11})/);
   if(!m) return null;
@@ -200,6 +335,8 @@ function createSlot(index){
     items: [],
     idx: 0,
     playCount: 1,
+    isPlaying: false,
+    currentType: null,
     timer: null,
     updateBadge(){
       if(this.posIndex !== this.id - 1){
@@ -222,6 +359,16 @@ function createSlot(index){
         }
       }catch(e){}
     },
+    forceResume(){
+      if(!this.isPlaying || !this.items.length) return;
+      if(this.currentType === 'yt'){
+        this.cmd('playVideo');
+        this.cmd('setPlaybackRate', [getRate()]);
+      } else if(this.currentType === 'file'){
+        if(this.vid.paused) this.vid.play().catch(()=>{});
+        this.vid.playbackRate = getRate();
+      }
+    },
     updateStatus(){
       if(!this.items.length){
         this.statusEl.textContent = '無影片來源';
@@ -235,10 +382,14 @@ function createSlot(index){
     },
     play(){
       if(!this.items.length){
+        this.isPlaying = false;
         this.updateStatus();
         return;
       }
+      enableBackgroundKeepAlive();
+      this.isPlaying = true;
       const it = this.items[this.idx];
+      this.currentType = it.type;
       const r = getRate();
       this.updateStatus();
       if(it.type === 'yt'){
@@ -335,6 +486,12 @@ function createSlot(index){
 
   vid.addEventListener('loadedmetadata', ()=> vid.playbackRate = getRate());
   vid.addEventListener('play', ()=> vid.playbackRate = getRate());
+  // 若開啟後台防暫停，當影片意外因切換分頁被瀏覽器暫停（非播完結束）時自動續播
+  vid.addEventListener('pause', ()=>{
+    if($('bgKeepAlive').checked && slot.isPlaying && !vid.ended && document.hidden){
+      setTimeout(()=> vid.play().catch(()=>{}), 120);
+    }
+  });
   vid.addEventListener('ended', ()=> slot.onFinishOnce());
 
   cell.querySelector('.btn-prev').onclick = ()=> slot.advance(-1);
@@ -378,6 +535,10 @@ window.addEventListener('message', e=>{
   if(d.event === 'onStateChange') st = d.info;
   else if(d.event === 'infoDelivery' && d.info && typeof d.info.playerState === 'number') st = d.info.playerState;
   if(st === 1) targetSlot.cmd('setPlaybackRate', [getRate()]);
+  // 若處於背景隱藏狀態且 YouTube 播放器變成暫停 (state === 2)，自動喚醒續播
+  if(st === 2 && $('bgKeepAlive').checked && targetSlot.isPlaying && document.hidden){
+    setTimeout(()=> targetSlot.cmd('playVideo'), 150);
+  }
   if(st === 0) targetSlot.onFinishOnce();
 });
 
@@ -413,6 +574,7 @@ function updateCols(){
 }
 
 function buildAndPlayAll(){
+  enableBackgroundKeepAlive();
   const n = parseInt($('count').value, 10) || 1;
   syncGridCount(n);
 
@@ -459,6 +621,10 @@ function buildAndPlayAll(){
   });
 }
 
+$('bgKeepAlive').onchange = ()=>{
+  if($('bgKeepAlive').checked) enableBackgroundKeepAlive();
+  else disableBackgroundKeepAlive();
+};
 $('count').onchange = e => syncGridCount(e.target.value);
 $('countRange').oninput = e => syncGridCount(e.target.value);
 $('cols').onchange = updateCols;
